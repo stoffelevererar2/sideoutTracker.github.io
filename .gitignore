@@ -1,0 +1,11 @@
+node_modules/
+
+# Watch app (Android / Gradle) build output and machine-specific files
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+
+# Per-machine tool settings
+.claude/settings.local.json

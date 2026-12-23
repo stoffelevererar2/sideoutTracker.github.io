@@ -1,0 +1,9 @@
+# GitHub Pages publishes this repository's root. Only the app's own files
+# belong on the site; everything listed here stays out of it.
+exclude:
+  - README.md
+  - package.json
+  - dev-server.mjs
+  - test
+  - tools
+  - watch
