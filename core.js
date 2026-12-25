@@ -62,7 +62,8 @@ const initialState = () => ({
 
 // Events, the only thing a match stores:
 //   { t: 'set', first: 'us' | 'them', server: 0 | 1 }   start a set
-//   { t: 'rally', w: 'us' | 'them', how, at, start }    one finished rally
+//   { t: 'rally', w: 'us' | 'them', how, at, start, rcv }  one finished rally;
+//       rcv is optional: which of us received their serve, 0 me, 1 partner
 //   { t: 'swap' }                                       correct which of us serves
 //   { t: 'end' }                                        end the set at this score
 // Undo is "drop the last event and replay".
@@ -115,6 +116,10 @@ function playRally(s, e, rules) {
     set: s.set,
     serving: s.serving,
     server: s.serving === US ? s.ourServer : null,
+    // Which of us received their serve, when that was recorded. A serve that
+    // never came over was not received by anyone.
+    receiver:
+      s.serving === THEM && reason !== 'THEIR_SERVE_ERROR' && (e.rcv === 0 || e.rcv === 1) ? e.rcv : null,
     winner,
     how: reason,
     usAfter: us,
@@ -160,6 +165,7 @@ export function computeStats(all, set = null) {
   const how = {};
   const unknown = {}; // rallies with no reason, keyed "<serving>_<winner>"
   const servers = [0, 1].map(() => ({ serves: 0, won: 0, aces: 0, errors: 0 }));
+  const receivers = [0, 1].map(() => ({ receives: 0, won: 0, kills: 0, aced: 0 }));
   let receives = 0, receivesWon = 0, serves = 0, servesWon = 0;
   let bestRunUs = 0, bestRunThem = 0, run = 0, runTeam = null, runSet = -1;
   let gapSum = 0, gaps = 0, prev = null, played = 0;
@@ -173,6 +179,13 @@ export function computeStats(all, set = null) {
     if (r.serving === THEM) {
       receives++;
       if (r.winner === US) receivesWon++;
+      if (r.receiver != null) {
+        const rc = receivers[r.receiver === 1 ? 1 : 0];
+        rc.receives++;
+        if (r.winner === US) rc.won++;
+        if (r.how === 'KILL') rc.kills++;
+        if (r.how === 'ACED') rc.aced++;
+      }
     } else {
       serves++;
       if (r.winner === US) servesWon++;
@@ -222,6 +235,9 @@ export function computeStats(all, set = null) {
     bestRunUs,
     bestRunThem,
     servers: servers.map((s) => ({ ...s, breakPct: pct(s.won, s.serves) })),
+    // Sideout per player: the serves each of us received, where that was recorded.
+    receivers: receivers.map((r) => ({ ...r, sideoutPct: pct(r.won, r.receives) })),
+    receiversKnown: receivers[0].receives + receivers[1].receives,
     avgCycleSec: gaps ? Math.round(gapSum / gaps / 1000) : null, // rally plus the break after it
     playedSec: Math.round(played / 1000),
   };
@@ -281,6 +297,20 @@ export function insights(st, names = { me: 'Me', partner: 'Partner' }) {
     const mine = names.me === 'Me' ? 'Your' : `${names.me}'s`;
     const partners = names.partner === 'Partner' ? "your partner's" : `${names.partner}'s`;
     out.push(`${mine} serve won ${a.breakPct}% of rallies, ${partners} ${b.breakPct}%.`);
+  }
+
+  const [ra, rb] = st.receivers;
+  const who = (i) =>
+    i === 0 ? (names.me === 'Me' ? 'you' : names.me) : names.partner === 'Partner' ? 'your partner' : names.partner;
+  if (st.receiversKnown >= 8) {
+    const target = ra.receives >= rb.receives ? 0 : 1;
+    const n = st.receivers[target].receives;
+    if (pct(n, st.receiversKnown) >= 65) out.push(`They served mostly at ${who(target)}: ${n} of ${st.receiversKnown} serves.`);
+  }
+  if (ra.receives >= 4 && rb.receives >= 4 && Math.abs(ra.sideoutPct - rb.sideoutPct) >= 15) {
+    const mine = names.me === 'Me' ? 'Your' : `${names.me}'s`;
+    const partners = names.partner === 'Partner' ? "your partner's" : `${names.partner}'s`;
+    out.push(`${mine} sideout was ${ra.sideoutPct}% (${ra.won} of ${ra.receives}), ${partners} ${rb.sideoutPct}% (${rb.won} of ${rb.receives}).`);
   }
 
   if (st.rallies >= 5 && st.unknownTotal / st.rallies > 0.3) {

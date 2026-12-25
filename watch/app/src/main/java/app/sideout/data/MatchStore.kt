@@ -43,8 +43,20 @@ class MatchStore(private val dir: File, private val now: () -> Long = System::cu
         } ?: emptyList()
     }
 
-    fun start(rules: Rules) {
-        current = MatchRecord(id = UUID.randomUUID().toString(), startedAt = now(), rules = rules)
+    fun start(rules: Rules, askReceiver: Boolean = false) {
+        current = MatchRecord(
+            id = UUID.randomUUID().toString(),
+            startedAt = now(),
+            rules = rules,
+            askReceiver = askReceiver,
+        )
+        saveCurrent()
+    }
+
+    /** Switches the "who received" question on or off for the match in progress. */
+    fun setAskReceiver(on: Boolean) {
+        val m = current ?: return
+        current = m.copy(askReceiver = on)
         saveCurrent()
     }
 
@@ -105,13 +117,15 @@ class MatchStore(private val dir: File, private val now: () -> Long = System::cu
 
     /** Writes to a side file first, so a crash mid-write cannot leave half a file. */
     private fun write(f: File, text: String) {
-        runCatching {
+        try {
             val tmp = File(dir, f.name + ".tmp")
             tmp.writeText(text)
             if (!tmp.renameTo(f)) {
                 f.delete()
                 tmp.renameTo(f)
             }
+        } catch (_: Exception) {
+            // A failed write keeps the previous file; the match in memory is unaffected.
         }
     }
 

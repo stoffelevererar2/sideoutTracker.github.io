@@ -12,6 +12,16 @@ data class ServerStats(
     val breakPct: Int? get() = pct(won, serves)
 }
 
+/** Numbers for the serves one of our two players received. */
+data class ReceiverStats(
+    val receives: Int = 0,
+    val won: Int = 0,
+    val kills: Int = 0,
+    val aced: Int = 0,
+) {
+    val sideoutPct: Int? get() = pct(won, receives)
+}
+
 /** Who served and who won the rally. Every [How] except UNKNOWN belongs to one. */
 data class Situation(val serving: Team, val winner: Team)
 
@@ -30,6 +40,8 @@ data class Stats(
     val bestRunThem: Int,
     /** Index 0 is me, 1 is my partner. */
     val servers: List<ServerStats>,
+    /** Sideout per player: the serves each of us received, where that was recorded. */
+    val receivers: List<ReceiverStats>,
     /** Average seconds from one rally ending to the next, break included. */
     val avgCycleSec: Int?,
     /** Seconds from the first rally of each set to its last, summed. */
@@ -40,6 +52,9 @@ data class Stats(
     fun unknownFor(serving: Team, winner: Team): Int = unknown[Situation(serving, winner)] ?: 0
 
     val unknownTotal: Int get() = count(How.UNKNOWN)
+
+    /** Their serves that have a receiver recorded. */
+    val receiversKnown: Int get() = receivers.sumOf { it.receives }
 
     /** How often we win the rally when they serve. Their serve errors count. */
     val sideoutPct: Int? get() = pct(receivesWon, receives)
@@ -98,6 +113,16 @@ fun computeStats(all: List<PlayedRally>, set: Int? = null): Stats {
         )
     }
 
+    val receivers = (0..1).map { i ->
+        val mine = rs.filter { it.receiver == i }
+        ReceiverStats(
+            receives = mine.size,
+            won = mine.count { it.winner == Team.US },
+            kills = mine.count { it.how == How.KILL },
+            aced = mine.count { it.how == How.ACED },
+        )
+    }
+
     return Stats(
         rallies = rs.size,
         receives = rs.count { it.serving == Team.THEM },
@@ -110,6 +135,7 @@ fun computeStats(all: List<PlayedRally>, set: Int? = null): Stats {
         bestRunUs = bestUs,
         bestRunThem = bestThem,
         servers = servers,
+        receivers = receivers,
         avgCycleSec = if (gaps == 0) null else (gapSum / gaps / 1000.0).roundToInt(),
         playedSec = (gapSum / 1000.0).roundToInt(),
     )

@@ -125,6 +125,21 @@ class MatchStoreTest {
     }
 
     @Test
+    fun theWhoReceivedSwitchIsKeptWithTheMatch() {
+        val s = store()
+        s.start(Rules(), askReceiver = true)
+        s.add(SetStart(Team.THEM, 0))
+        s.add(Rally(Team.US, How.KILL, 2_000L, receiver = 1))
+        assertTrue(store().current!!.askReceiver)
+        assertEquals(1, store().current!!.state().rallies[0].receiver)
+
+        s.setAskReceiver(false)
+        assertEquals(false, store().current!!.askReceiver)
+        // Turning it off keeps what was already entered.
+        assertEquals(1, store().current!!.state().rallies[0].receiver)
+    }
+
+    @Test
     fun discardDropsTheCurrentMatch() {
         val s = store()
         s.start(Rules())

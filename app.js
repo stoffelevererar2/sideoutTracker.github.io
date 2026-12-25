@@ -9,7 +9,7 @@ const toastEl = document.getElementById('toast');
 
 let data = load();
 let view = { name: 'home' };
-let pending = null; // { winner, at }: first tap done, reason not chosen yet
+let pending = null; // { winner, at, rcv }: first tap done, reason not chosen yet; rcv is who received, if asked
 let sheet = false; // menu open on the tracking screen
 let confirming = null; // destructive action waiting for its second tap
 let startPick = null; // what is filled in on the set-start screen: { key, first, server }
@@ -39,6 +39,8 @@ function cleanMatch(m) {
     finishedAt: Number.isFinite(m.finishedAt) ? m.finishedAt : null,
     source: m.source === 'watch' ? 'watch' : 'phone',
     names: { me: name(n.me, 'Me'), partner: name(n.partner, 'Partner') },
+    // Whether the tracking screen asks who received when they serve. Can change mid-match.
+    askReceiver: m.askReceiver === true,
     rules: {
       bestOf: r.bestOf === 1 ? 1 : 3,
       setPoints: num(r.setPoints, 21, 5, 50),
@@ -53,7 +55,7 @@ function cleanMatch(m) {
 }
 
 function load() {
-  const base = { settings: { me: 'Me', partner: 'Partner', bestOf: 3, setPoints: 21 }, current: null, matches: [] };
+  const base = { settings: { me: 'Me', partner: 'Partner', bestOf: 3, setPoints: 21, askReceiver: true }, current: null, matches: [] };
   try {
     const raw = JSON.parse(localStorage.getItem(KEY));
     if (raw && typeof raw === 'object') {
@@ -170,6 +172,11 @@ function setup() {
     <fieldset class="seg"><legend>Sets go to</legend><div>
       ${seg('pts', 21, '21', st.setPoints !== 15)}${seg('pts', 15, '15', st.setPoints === 15)}</div></fieldset>
     <p class="hint">${st.bestOf === 1 ? '' : 'A third set is played to 15. '}Sets are won by two points. You get a reminder to switch sides every ${st.setPoints === 15 ? 5 : 7} points.</p>
+    <fieldset class="seg"><legend>Sideout per player</legend><div>
+      ${seg('rcv', 1, 'On', st.askReceiver !== false)}${seg('rcv', 0, 'Off', st.askReceiver === false)}</div></fieldset>
+    <p class="hint">${st.askReceiver !== false
+      ? 'When they serve, one tap says who received and who won. You can turn this off during the match from the menu.'
+      : 'Only the sideout for the two of you together is tracked.'}</p>
     <button class="primary" data-act="start">Start</button>
   </div>`;
 }
@@ -189,6 +196,7 @@ function menuSheet(s) {
   return `<div class="sheet-wrap" data-act="closemenu"><div class="sheet">
     <button data-act="livestats">Stats so far</button>
     ${playing ? '<button data-act="swap">Swap our server</button>' : ''}
+    <button data-act="askrcv">${data.current && data.current.askReceiver ? 'Stop asking who received' : 'Ask who received'}</button>
     ${playing && s.us + s.them > 0 ? '<button data-act="endset">End this set now</button>' : ''}
     <button data-act="finish">End match and save</button>
     <button class="danger" data-act="discard">${confirming === 'discard' ? 'Tap again to discard' : 'Discard match'}</button>
@@ -203,8 +211,25 @@ function topBar(left, mid, menu = true) {
 
 const undoBtn = '<button class="ghost" data-act="undo">Undo</button>';
 
+// While they serve in a match that asks for the receiver: one tap says who
+// received and who won. Left is still "we won" and right "they won"; the row
+// is the player who received.
+function receiveView(m, s, mid) {
+  const cell = (w, r) => `<button class="opt ${w === US ? 'us-bg' : 'them-bg'}" data-act="won" data-w="${w}" data-r="${r}">
+      <span class="opt-l">${nameOf(m, r)}</span><span class="opt-h">${w === US ? 'we won' : 'they won'}</span></button>`;
+  return `<div class="track">${topBar(undoBtn, mid)}
+    ${s.switchSides ? '<div class="banner" role="status">Switch sides</div>' : ''}
+    <div class="scores">
+      <div class="sc"><span class="sc-n">${s.us}</span><span class="sc-l">We</span></div>
+      <div class="sc"><span class="sc-n">${s.them}</span><span class="sc-l">They serve</span></div>
+    </div>
+    <p class="q ask">Who received?</p>
+    <div class="grid2">${cell(US, 0)}${cell(THEM, 0)}${cell(US, 1)}${cell(THEM, 1)}</div>${menuSheet(s)}</div>`;
+}
+
 function rallyView(m, s) {
   const mid = `Set ${s.set}${m.rules.bestOf > 1 ? ` · Sets ${s.setsUs}–${s.setsThem}` : ''}`;
+  if (m.askReceiver && s.serving === THEM) return receiveView(m, s, mid);
   const tag = (on, text) => `<span class="tag">${on ? `<b>${text}</b>` : ''}</span>`;
   return `<div class="track">${topBar(undoBtn, mid)}
     ${s.switchSides ? '<div class="banner" role="status">Switch sides</div>' : ''}
@@ -296,7 +321,9 @@ function pushEvent(e) {
 
 function commit(howKey) {
   if (!pending || !data.current) return;
-  pushEvent({ t: 'rally', w: pending.winner, how: howKey, at: pending.at });
+  const e = { t: 'rally', w: pending.winner, how: howKey, at: pending.at };
+  if (pending.rcv != null) e.rcv = pending.rcv;
+  pushEvent(e);
   pending = null;
   render();
 }
@@ -434,7 +461,7 @@ function rallyLog(m, rallies) {
       const rows = rallies
         .filter((r) => r.set === n)
         .map((r, i) => `<tr><td>${i + 1}</td><td>${r.usAfter}–${r.themAfter}</td>
-          <td>${r.serving === US ? nameOf(m, r.server) : 'They'}</td>
+          <td>${r.serving === US ? nameOf(m, r.server) : r.receiver == null ? 'They' : `They → ${nameOf(m, r.receiver)}`}</td>
           <td><i class="sw ${r.winner === US ? 'us' : 'them'}"></i>${HOW[r.how].label}</td></tr>`)
         .join('');
       return `<table class="log"><caption>Set ${n}</caption>
@@ -467,6 +494,15 @@ function stats() {
   const serverRows = st.servers
     .map((sv, i) => `<tr><td>${nameOf(m, i)}</td><td>${sv.serves}</td><td>${show(sv.breakPct)}</td><td>${sv.aces}</td><td>${sv.errors}</td></tr>`)
     .join('');
+
+  const known = st.receiversKnown;
+  const receiverCard = known
+    ? `<div class="card"><h3>Sideout by player</h3>
+        <p class="sub">${known === st.inPlay ? `${known} serves received` : `Receiver recorded for ${known} of ${st.inPlay} serves in play`}</p>
+        <table><thead><tr><th>Receiver</th><th>Serves</th><th>Sideout</th><th>Kills</th><th>Aced</th></tr></thead><tbody>${st.receivers
+          .map((rc, i) => `<tr><td>${nameOf(m, i)}</td><td>${rc.receives}</td><td>${show(rc.sideoutPct)}</td><td>${rc.kills}</td><td>${rc.aced}</td></tr>`)
+          .join('')}</tbody></table></div>`
+    : '';
 
   const bySet = sel == null && setNums.length > 1
     ? `<div class="card"><h3>Set by set</h3><table><thead><tr><th>Set</th><th>Score</th><th>Sideout</th><th>On our serve</th></tr></thead><tbody>${setNums
@@ -502,6 +538,7 @@ function stats() {
     </div>
     <div class="card"><h3>Takeaways</h3>${takeaways}</div>
     ${breakdownCard(st, 'When they serve', st.receives, st.receivesWon, THEM)}
+    ${receiverCard}
     ${breakdownCard(st, 'When we serve', st.serves, st.servesWon, US)}
     <div class="card"><h3>Serving by player</h3>
       <table><thead><tr><th>Server</th><th>Serves</th><th>Won</th><th>Aces</th><th>Errors</th></tr></thead><tbody>${serverRows}</tbody></table></div>
@@ -596,6 +633,12 @@ const actions = {
     save();
     render();
   },
+  rcv(el) {
+    readNames();
+    data.settings.askReceiver = el.dataset.v === '1';
+    save();
+    render();
+  },
   start() {
     readNames();
     const st = data.settings;
@@ -606,6 +649,7 @@ const actions = {
       finishedAt: null,
       source: 'phone',
       names: { me: st.me, partner: st.partner },
+      askReceiver: st.askReceiver !== false,
       rules: {
         bestOf: st.bestOf === 1 ? 1 : 3,
         setPoints: st.setPoints === 15 ? 15 : 21,
@@ -645,7 +689,8 @@ const actions = {
   },
   won(el) {
     if (tooSoon()) return;
-    pending = { winner: el.dataset.w === THEM ? THEM : US, at: Date.now() };
+    const r = el.dataset.r;
+    pending = { winner: el.dataset.w === THEM ? THEM : US, at: Date.now(), rcv: r === '0' ? 0 : r === '1' ? 1 : null };
     render();
   },
   how(el) {
@@ -682,6 +727,17 @@ const actions = {
     sheet = false;
     render();
     toast('Server swapped');
+  },
+  askrcv() {
+    const m = data.current;
+    if (!m) return;
+    m.askReceiver = !m.askReceiver;
+    // The next match starts the way this one was left.
+    data.settings.askReceiver = m.askReceiver;
+    save();
+    sheet = false;
+    render();
+    toast(m.askReceiver ? 'Asking who received' : 'No longer asking who received');
   },
   endset() {
     pushEvent({ t: 'end' });

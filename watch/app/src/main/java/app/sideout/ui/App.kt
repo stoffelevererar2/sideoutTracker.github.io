@@ -37,6 +37,9 @@ private const val PREF_FORMAT = "format"
 /** Which of us was chosen as first server last time: 0 is me, 1 is my partner. */
 private const val PREF_FIRST_SERVER = "first_server"
 
+/** Whether new matches ask who received when they serve. */
+private const val PREF_ASK_RECEIVER = "ask_receiver"
+
 @Composable
 fun SideoutApp(store: MatchStore, buzzer: Buzzer, prefs: SharedPreferences) {
     MaterialTheme {
@@ -44,13 +47,19 @@ fun SideoutApp(store: MatchStore, buzzer: Buzzer, prefs: SharedPreferences) {
             var formatIndex by remember {
                 mutableIntStateOf(prefs.getInt(PREF_FORMAT, 0).coerceIn(0, FORMATS.lastIndex))
             }
+            var askReceiver by remember { mutableStateOf(prefs.getBoolean(PREF_ASK_RECEIVER, true)) }
             // The id of a finished match that is open, if any.
             var openId by remember { mutableStateOf<String?>(null) }
             val open = store.history.firstOrNull { it.id == openId }
             val match = store.current
 
             when {
-                match != null -> TrackFlow(store, match, buzzer, prefs, onSaved = { openId = it?.id })
+                match != null -> TrackFlow(
+                    store, match, buzzer, prefs,
+                    // The next match starts the way this one was left.
+                    onAskReceiver = { askReceiver = it },
+                    onSaved = { openId = it?.id },
+                )
                 open != null -> FinishedScreen(
                     match = open,
                     onClose = { openId = null },
@@ -66,9 +75,14 @@ fun SideoutApp(store: MatchStore, buzzer: Buzzer, prefs: SharedPreferences) {
                         formatIndex = (formatIndex + 1) % FORMATS.size
                         prefs.edit().putInt(PREF_FORMAT, formatIndex).apply()
                     },
+                    askReceiver = askReceiver,
+                    onAskReceiver = {
+                        askReceiver = !askReceiver
+                        prefs.edit().putBoolean(PREF_ASK_RECEIVER, askReceiver).apply()
+                    },
                     onStart = {
                         openId = null
-                        store.start(FORMATS[formatIndex].rules)
+                        store.start(FORMATS[formatIndex].rules, askReceiver)
                     },
                     onOpen = { openId = it.id },
                 )
@@ -79,6 +93,9 @@ fun SideoutApp(store: MatchStore, buzzer: Buzzer, prefs: SharedPreferences) {
 
 private enum class Panel { NONE, MORE, STATS, UNDO }
 
+/** The first tap of a rally: who won, and who received if that was asked. */
+private data class Pending(val winner: Team, val receiver: Int?)
+
 /** Everything between "Start match" and "Save match". */
 @Composable
 private fun TrackFlow(
@@ -86,11 +103,12 @@ private fun TrackFlow(
     match: MatchRecord,
     buzzer: Buzzer,
     prefs: SharedPreferences,
+    onAskReceiver: (Boolean) -> Unit,
     onSaved: (MatchRecord?) -> Unit,
 ) {
     val state = remember(match) { match.state() }
-    // The winner that was tapped, while the reason is still being asked for.
-    var pending by remember { mutableStateOf<Team?>(null) }
+    // What the first tap said, while the reason is still being asked for.
+    var pending by remember { mutableStateOf<Pending?>(null) }
     var panel by remember { mutableStateOf(Panel.NONE) }
     var guardUntil by remember { mutableLongStateOf(0L) }
     var undone by remember { mutableIntStateOf(0) }
@@ -109,8 +127,8 @@ private fun TrackFlow(
         }
     }
 
-    val commit = { winner: Team, how: How ->
-        store.add(Rally(winner, how, endedAt = System.currentTimeMillis()))
+    val commit = { first: Pending, how: How ->
+        store.add(Rally(first.winner, how, endedAt = System.currentTimeMillis(), receiver = first.receiver))
         pending = null
         guard()
         val after = store.current?.state()
@@ -189,6 +207,14 @@ private fun TrackFlow(
                 buzzer.setOver()
             },
             onEndMatch = finish,
+            askReceiver = match.askReceiver,
+            onAskReceiver = {
+                val on = !match.askReceiver
+                store.setAskReceiver(on)
+                prefs.edit().putBoolean(PREF_ASK_RECEIVER, on).apply()
+                onAskReceiver(on)
+                buzzer.tick()
+            },
             onDiscard = {
                 panel = Panel.NONE
                 store.discard()
@@ -197,7 +223,7 @@ private fun TrackFlow(
 
         pending != null -> HowScreen(
             serving = state.serving,
-            winner = pending ?: Team.US,
+            winner = pending?.winner ?: Team.US,
             onPick = { how -> pending?.let { commit(it, how) } },
             onCancel = {
                 pending = null
@@ -210,9 +236,10 @@ private fun TrackFlow(
             RallyScreen(
                 state = state,
                 notice = notice,
-                onWon = { team ->
+                askReceiver = match.askReceiver,
+                onWon = { team, receiver ->
                     if (!guarded()) {
-                        pending = team
+                        pending = Pending(team, receiver)
                         buzzer.tick()
                     }
                 },

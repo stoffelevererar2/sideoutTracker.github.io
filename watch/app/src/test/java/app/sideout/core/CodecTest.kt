@@ -2,6 +2,7 @@ package app.sideout.core
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -13,6 +14,8 @@ class CodecTest {
         Rally(Team.THEM, How.THEIR_KILL, endedAt = 31_000L, startedAt = 20_000L),
         SwapOurServer,
         Rally(Team.US, How.UNKNOWN, endedAt = 60_000L),
+        Rally(Team.THEM, How.ACED, endedAt = 70_000L, receiver = 1),
+        Rally(Team.THEM, How.BLOCKED, endedAt = 80_000L, receiver = 0),
         EndSet,
     )
 
@@ -24,6 +27,7 @@ class CodecTest {
             finishedAt = 90_000L,
             rules = Rules(bestOf = 1, setPoints = 15, switchEvery = 5),
             events = events,
+            askReceiver = true,
         )
         val back = Codec.fromJson(JSONObject(Codec.toJson(match).toString()))
         assertEquals(match, back)
@@ -46,6 +50,8 @@ class CodecTest {
              "events":[{"t":"set","first":"us","server":0},
                        {"t":"rally","w":"us","how":"ACE","at":2000,"start":null},
                        {"t":"rally","w":"them","how":"THEIR_KILL","at":3000},
+                       {"t":"rally","w":"them","how":"ACED","at":4000,"rcv":1},
+                       {"t":"rally","w":"them","how":"ACED","at":5000,"rcv":5},
                        {"t":"swap"},{"t":"end"}]}
         """.trimIndent()
         val m = Codec.fromJson(JSONObject(phone))!!
@@ -55,6 +61,8 @@ class CodecTest {
                 SetStart(Team.US, 0),
                 Rally(Team.US, How.ACE, 2000L),
                 Rally(Team.THEM, How.THEIR_KILL, 3000L),
+                Rally(Team.THEM, How.ACED, 4000L, receiver = 1),
+                Rally(Team.THEM, How.ACED, 5000L),
                 SwapOurServer,
                 EndSet,
             ),
@@ -63,7 +71,8 @@ class CodecTest {
         val s = m.state()
         assertEquals(1, s.sets.size)
         assertEquals(1, s.sets[0].us)
-        assertEquals(1, s.sets[0].them)
+        assertEquals(3, s.sets[0].them)
+        assertEquals(false, m.askReceiver)
     }
 
     @Test
@@ -76,6 +85,11 @@ class CodecTest {
         assertEquals("THEIR_KILL", rally.getString("how"))
         assertEquals(31_000L, rally.getLong("at"))
         assertEquals(20_000L, rally.getLong("start"))
+        // The receiver is written only when there is one.
+        assertFalse(rally.has("rcv"))
+        assertEquals(1, o.getJSONArray("events").getJSONObject(5).getInt("rcv"))
+        assertEquals(0, o.getJSONArray("events").getJSONObject(6).getInt("rcv"))
+        assertEquals(false, o.getBoolean("askReceiver"))
         val set = o.getJSONArray("events").getJSONObject(0)
         assertEquals("them", set.getString("first"))
         assertEquals(1, set.getInt("server"))

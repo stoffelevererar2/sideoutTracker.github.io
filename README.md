@@ -4,6 +4,13 @@ A beach volleyball tracker. Two taps per rally: who won, then how. From that it
 works out sideout %, points won on serve and how they were won, numbers per
 server, long rallies and how the match flowed.
 
+Sideout per player is optional and costs no extra tap. With it on, the
+screen shows four fields while the other team serves: the column is who won
+the rally, the row is which of us received. It can be switched on and off when
+a match is started and from the menu during a match. A rally then carries
+`rcv` (0 me, 1 partner) and the match carries `askReceiver`. A serve of theirs
+that never came over counts for neither player.
+
 Live at https://stoffelevererar2.github.io/sideoutTracker.github.io/
 
 On an iPhone: open the address in Safari, then Share → Add to Home Screen. It

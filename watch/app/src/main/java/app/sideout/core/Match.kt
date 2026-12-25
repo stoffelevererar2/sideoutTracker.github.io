@@ -41,12 +41,16 @@ sealed interface Event
 /** Starts a set. [ourFirstServer] is 0 for me, 1 for my partner. */
 data class SetStart(val firstServe: Team, val ourFirstServer: Int = 0) : Event
 
-/** One finished rally. Times are epoch milliseconds; [startedAt] is optional. */
+/**
+ * One finished rally. Times are epoch milliseconds; [startedAt] is optional.
+ * [receiver] is optional too: which of us received their serve, 0 me, 1 partner.
+ */
 data class Rally(
     val winner: Team,
     val how: How = How.UNKNOWN,
     val endedAt: Long = 0L,
     val startedAt: Long? = null,
+    val receiver: Int? = null,
 ) : Event
 
 /** Corrects which of us is serving when the tracked order has drifted. */
@@ -79,6 +83,8 @@ data class PlayedRally(
     val themAfter: Int,
     val endedAt: Long,
     val startedAt: Long?,
+    /** Which of us received their serve (0 me, 1 partner); null when not recorded or not received. */
+    val receiver: Int? = null,
 )
 
 data class MatchState(
@@ -154,6 +160,10 @@ class Match(val rules: Rules = Rules()) {
             themAfter = them,
             endedAt = r.endedAt,
             startedAt = r.startedAt,
+            // A serve that never came over was not received by anyone.
+            receiver = r.receiver.takeIf {
+                s.serving == Team.THEM && how != How.THEIR_SERVE_ERROR && (it == 0 || it == 1)
+            },
         )
         // Our server alternates each time we win the serve back, but not the
         // first time we get it in a set: then the chosen first server starts.

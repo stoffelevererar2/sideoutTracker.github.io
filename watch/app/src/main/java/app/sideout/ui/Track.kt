@@ -3,6 +3,7 @@ package app.sideout.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,21 +66,48 @@ private val GAP = 2.dp
 /**
  * The screen that is up during play: the left half is "we won the rally",
  * the right half "they won". The numbers are the score.
+ *
+ * With [askReceiver] on, the halves are split in two while they serve: the
+ * upper part is "I received", the lower part "my partner received". One tap
+ * then says both who received and who won. [onWon] gets the receiver, or null.
  */
 @Composable
-fun RallyScreen(state: MatchState, notice: String?, onWon: (Team) -> Unit, onMore: () -> Unit) {
+fun RallyScreen(
+    state: MatchState,
+    notice: String?,
+    askReceiver: Boolean,
+    onWon: (winner: Team, receiver: Int?) -> Unit,
+    onMore: () -> Unit,
+) {
+    val receiving = askReceiver && state.serving == Team.THEM
     Box(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxSize()) {
-            ScoreHalf(Team.US, state, onWon, Modifier.weight(1f).fillMaxHeight())
-            ScoreHalf(Team.THEM, state, onWon, Modifier.weight(1f).fillMaxHeight())
+        if (receiving) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.weight(1f)) {
+                    ReceiveCell(Team.US, 0, onWon, Modifier.weight(1f).fillMaxHeight())
+                    ReceiveCell(Team.THEM, 0, onWon, Modifier.weight(1f).fillMaxHeight())
+                }
+                Row(Modifier.weight(1f)) {
+                    ReceiveCell(Team.US, 1, onWon, Modifier.weight(1f).fillMaxHeight())
+                    ReceiveCell(Team.THEM, 1, onWon, Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+            HorizontalDivider(Modifier.align(Alignment.Center))
+            VerticalDivider(Modifier.align(Alignment.Center))
+            ScoreDisc(state.us, state.them, Modifier.align(Alignment.Center))
+        } else {
+            Row(Modifier.fillMaxSize()) {
+                ScoreHalf(Team.US, state, { onWon(it, null) }, Modifier.weight(1f).fillMaxHeight())
+                ScoreHalf(Team.THEM, state, { onWon(it, null) }, Modifier.weight(1f).fillMaxHeight())
+            }
+            VerticalDivider(Modifier.align(Alignment.Center))
         }
-        VerticalDivider(Modifier.align(Alignment.Center))
 
         when {
             state.switchSides -> Banner("SWITCH SIDES", Palette.Warn, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
             notice != null -> Banner(notice, Color.White, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
             else -> Label(
-                "Set ${state.set}  ·  ${state.setsUs}–${state.setsThem}",
+                if (receiving) "Who received?" else "Set ${state.set}  ·  ${state.setsUs}–${state.setsThem}",
                 Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
             )
         }
@@ -135,6 +164,54 @@ private fun ScoreHalf(team: Team, state: MatchState, onWon: (Team) -> Unit, modi
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
         )
+    }
+}
+
+/**
+ * One of the four fields shown while they serve. The column is who won (ours
+ * is the left one, as always), the row is which of us received.
+ */
+@Composable
+private fun ReceiveCell(winner: Team, receiver: Int, onWon: (Team, Int?) -> Unit, modifier: Modifier) {
+    val top = receiver == 0
+    Box(
+        modifier.background(fillOf(winner)).clickable { onWon(winner, receiver) },
+        contentAlignment = BiasAlignment(0f, if (top) 0.35f else -0.45f),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // The upper row also says which column is which.
+            if (top) {
+                Text(
+                    if (winner == Team.US) "WE" else "THEY",
+                    color = Color.White.copy(alpha = 0.75f),
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Text(
+                serverName(receiver),
+                color = Color.White,
+                fontSize = 16.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/**
+ * The score in the middle of the four fields. A tap on it does nothing: where
+ * the four fields meet, a tap could mean any of them, so it is not guessed.
+ */
+@Composable
+private fun ScoreDisc(us: Int, them: Int, modifier: Modifier = Modifier) {
+    val text = "$us–$them"
+    Box(
+        modifier.size(54.dp).clip(CircleShape).background(Color.Black).pointerInput(Unit) { detectTapGestures { } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Color.White, fontSize = if (text.length >= 5) 14.sp else 16.sp, fontWeight = FontWeight.Bold)
     }
 }
 

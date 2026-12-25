@@ -10,6 +10,8 @@ data class MatchRecord(
     val finishedAt: Long? = null,
     val rules: Rules = Rules(),
     val events: List<Event> = emptyList(),
+    /** Whether the tracking screen asks who received when they serve. Can change mid-match. */
+    val askReceiver: Boolean = false,
 ) {
     fun state(): MatchState = Match(rules).replay(events)
 }
@@ -26,6 +28,7 @@ object Codec {
         .put("startedAt", m.startedAt)
         .put("finishedAt", m.finishedAt ?: JSONObject.NULL)
         .put("source", "watch")
+        .put("askReceiver", m.askReceiver)
         .put(
             "rules",
             JSONObject()
@@ -57,6 +60,7 @@ object Codec {
                 deciderSwitchEvery = r.optInt("deciderSwitchEvery", d.deciderSwitchEvery).coerceIn(1, 50),
             ),
             events = (0 until events.length()).mapNotNull { eventFromJson(events.optJSONObject(it)) },
+            askReceiver = o.optBoolean("askReceiver", false),
         )
     }
 
@@ -64,6 +68,7 @@ object Codec {
         is SetStart -> JSONObject().put("t", "set").put("first", name(e.firstServe)).put("server", e.ourFirstServer)
         is Rally -> JSONObject().put("t", "rally").put("w", name(e.winner)).put("how", e.how.name).put("at", e.endedAt)
             .also { o -> e.startedAt?.let { o.put("start", it) } }
+            .also { o -> e.receiver?.let { o.put("rcv", it) } }
         SwapOurServer -> JSONObject().put("t", "swap")
         EndSet -> JSONObject().put("t", "end")
     }
@@ -78,6 +83,7 @@ object Codec {
             how = How.entries.firstOrNull { it.name == o.optString("how") } ?: How.UNKNOWN,
             endedAt = o.optLong("at"),
             startedAt = if (o.has("start") && !o.isNull("start")) o.optLong("start") else null,
+            receiver = if (o.has("rcv") && !o.isNull("rcv")) o.optInt("rcv", -1).takeIf { it == 0 || it == 1 } else null,
         )
         "swap" -> SwapOurServer
         "end" -> EndSet

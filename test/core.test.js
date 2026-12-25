@@ -235,3 +235,75 @@ test('each set starts with its own choices', () => {
   assert.deepEqual(set2.map((r) => r.serving), [THEM, THEM, US]);
   assert.deepEqual(set2.map((r) => r.server), [null, null, 1]);
 });
+
+const got = (rcv, w, how = 'UNKNOWN') => ({ t: 'rally', w, how, rcv });
+
+test('the receiver is kept only for serves of theirs that came over', () => {
+  const s = replay([
+    start(THEM, 0),
+    got(1, US, 'KILL'),              // partner received, we won: now we serve
+    got(0, US, 'ACE'),               // our serve: a receiver makes no sense here
+    got(0, THEM, 'THEIR_KILL'),      // our serve again
+    got(0, US, 'THEIR_SERVE_ERROR'), // their serve went out: nobody received
+    them(),                          // our serve
+    them('ACED'),                    // their serve, receiver not entered
+    got(7, THEM, 'ACED'),            // their serve, nonsense receiver
+    got(0, THEM, 'ACED'),            // I got aced
+  ]);
+  assert.deepEqual(s.rallies.map((r) => r.receiver), [1, null, null, null, null, null, null, 0]);
+});
+
+test('sideout per player counts only the serves each one received', () => {
+  const s = replay([
+    start(THEM, 0),
+    got(0, US, 'KILL'),        // me: sideout on the first ball
+    them('THEIR_KILL'),        // our serve
+    got(0, THEM, 'ACED'),      // me: aced
+    got(0, US, 'RALLY_WIN'),   // me: sideout later in the rally
+    them('SERVE_ERROR'),
+    got(1, THEM, 'BLOCKED'),   // partner: lost
+    got(1, US, 'KILL'),        // partner: sideout
+    them('THEIR_KILL'),
+    us('THEIR_SERVE_ERROR'),   // free point, nobody received
+    them('THEIR_KILL'),
+    them('ACED'),              // receiver not entered
+  ]);
+  const st = computeStats(s.rallies);
+  assert.deepEqual(st.receivers[0], { receives: 3, won: 2, kills: 1, aced: 1, sideoutPct: 67 });
+  assert.deepEqual(st.receivers[1], { receives: 2, won: 1, kills: 1, aced: 0, sideoutPct: 50 });
+  assert.equal(st.receiversKnown, 5);
+  // The team numbers still count every serve of theirs.
+  assert.equal(st.receives, 7);
+  assert.equal(st.receivesWon, 4);
+  assert.equal(st.sideoutPct, 57);
+
+  const none = computeStats(replay([start(THEM, 0), us(), them()]).rallies);
+  assert.equal(none.receiversKnown, 0);
+  assert.equal(none.receivers[0].sideoutPct, null);
+});
+
+test('insights name who they served at and who sided out better', () => {
+  const events = [start(THEM, 0)];
+  // Ten serves at the partner (4 sideouts) and four at me (all sideouts).
+  const give = (rcv, win) => {
+    events.push(got(rcv, win ? US : THEM, win ? 'KILL' : 'ACED'));
+    if (win) events.push(them('THEIR_KILL')); // hand the serve back to them
+  };
+  [1, 1, 0, 0, 1, 0, 1, 0, 0, 0].forEach((w) => give(1, w === 1));
+  [1, 1, 1, 1].forEach(() => give(0, true));
+  const st = computeStats(replay(events).rallies);
+  assert.equal(st.receivers[1].receives, 10);
+  assert.equal(st.receivers[0].receives, 4);
+
+  const plain = insights(st).join(' | ');
+  assert.match(plain, /They served mostly at your partner: 10 of 14 serves\./);
+  assert.match(plain, /Your sideout was 100% \(4 of 4\), your partner's 40% \(4 of 10\)\./);
+
+  const named = insights(st, { me: 'Stefan', partner: 'Jonas' }).join(' | ');
+  assert.match(named, /They served mostly at Jonas: 10 of 14 serves\./);
+  assert.match(named, /Stefan's sideout was 100% \(4 of 4\), Jonas's 40% \(4 of 10\)\./);
+
+  // Nothing is said about receivers when none were recorded.
+  const bare = insights(computeStats(replay([start(THEM, 0), ...points(THEM, 12)]).rallies)).join(' | ');
+  assert.doesNotMatch(bare, /served mostly|Your sideout was/);
+});

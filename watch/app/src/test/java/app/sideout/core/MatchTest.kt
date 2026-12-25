@@ -260,4 +260,58 @@ class MatchTest {
         assertEquals(listOf(Team.THEM, Team.THEM, Team.US), set2.map { it.serving })
         assertEquals(listOf(null, null, 1), set2.map { it.server })
     }
+
+    private fun got(receiver: Int, winner: Team, how: How = How.UNKNOWN) = Rally(winner, how, receiver = receiver)
+
+    @Test
+    fun theReceiverIsKeptOnlyForServesOfTheirsThatCameOver() {
+        val s = play(
+            listOf(
+                SetStart(Team.THEM, 0),
+                got(1, Team.US, How.KILL),              // partner received, we won: now we serve
+                got(0, Team.US, How.ACE),               // our serve: a receiver makes no sense here
+                got(0, Team.THEM, How.THEIR_KILL),      // our serve again
+                got(0, Team.US, How.THEIR_SERVE_ERROR), // their serve went out: nobody received
+                them(),                                 // our serve
+                them(How.ACED),                         // their serve, receiver not entered
+                got(7, Team.THEM, How.ACED),            // their serve, nonsense receiver
+                got(0, Team.THEM, How.ACED),            // I got aced
+            ),
+        )
+        assertEquals(listOf(1, null, null, null, null, null, null, 0), s.rallies.map { it.receiver })
+    }
+
+    @Test
+    fun sideoutPerPlayerCountsOnlyTheServesEachOneReceived() {
+        val s = play(
+            listOf(
+                SetStart(Team.THEM, 0),
+                got(0, Team.US, How.KILL),        // me: sideout on the first ball
+                them(How.THEIR_KILL),             // our serve
+                got(0, Team.THEM, How.ACED),      // me: aced
+                got(0, Team.US, How.RALLY_WIN),   // me: sideout later in the rally
+                them(How.SERVE_ERROR),
+                got(1, Team.THEM, How.BLOCKED),   // partner: lost
+                got(1, Team.US, How.KILL),        // partner: sideout
+                them(How.THEIR_KILL),
+                us(How.THEIR_SERVE_ERROR),        // free point, nobody received
+                them(How.THEIR_KILL),
+                them(How.ACED),                   // receiver not entered
+            ),
+        )
+        val st = computeStats(s.rallies)
+        assertEquals(ReceiverStats(receives = 3, won = 2, kills = 1, aced = 1), st.receivers[0])
+        assertEquals(67, st.receivers[0].sideoutPct)
+        assertEquals(ReceiverStats(receives = 2, won = 1, kills = 1, aced = 0), st.receivers[1])
+        assertEquals(50, st.receivers[1].sideoutPct)
+        assertEquals(5, st.receiversKnown)
+        // The team numbers still count every serve of theirs.
+        assertEquals(7, st.receives)
+        assertEquals(4, st.receivesWon)
+        assertEquals(57, st.sideoutPct)
+
+        val none = computeStats(play(listOf(SetStart(Team.THEM, 0), us(), them())).rallies)
+        assertEquals(0, none.receiversKnown)
+        assertNull(none.receivers[0].sideoutPct)
+    }
 }

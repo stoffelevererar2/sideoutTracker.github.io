@@ -60,6 +60,8 @@ fun HomeScreen(
     history: List<MatchRecord>,
     format: Format,
     onFormat: () -> Unit,
+    askReceiver: Boolean,
+    onAskReceiver: () -> Unit,
     onStart: () -> Unit,
     onOpen: (MatchRecord) -> Unit,
 ) {
@@ -67,6 +69,7 @@ fun HomeScreen(
         item { Title("Sideout") }
         item { PillButton("Start match", onStart, color = Palette.UsFill) }
         item { PillButton(format.label, onFormat, sub = "Tap to change") }
+        item { PillButton("Sideout per player", onAskReceiver, sub = if (askReceiver) "On · tap to change" else "Off · tap to change") }
         if (history.isEmpty()) {
             item { Note("Finished matches show up here.") }
         } else {
@@ -94,6 +97,8 @@ fun MoreScreen(
     onSwap: () -> Unit,
     onEndSet: () -> Unit,
     onEndMatch: () -> Unit,
+    askReceiver: Boolean,
+    onAskReceiver: () -> Unit,
     onDiscard: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -105,6 +110,7 @@ fun MoreScreen(
         item { PillButton("Back to match", onClose, color = Palette.UsFill) }
         item { PillButton("Undo last", onUndo) }
         item { PillButton("Swap our server", onSwap, sub = "Now: ${serverName(state.ourServer)}") }
+        item { PillButton("Ask who received", onAskReceiver, sub = if (askReceiver) "On · tap to stop" else "Off · tap to start") }
         item { ConfirmButton("End this set now", onEndSet) }
         item { ConfirmButton("End match and save", onEndMatch) }
         item { ConfirmButton("Discard match", onDiscard) }
@@ -159,6 +165,7 @@ private fun ScalingLazyListScope.statsItems(st: Stats) {
         TwoStats("First ball", pctText(st.firstBallPct), "Long rallies", if (long == 0) "–" else "${st.longWon} of $long")
     }
     breakdown("When they serve", st, Team.THEM)
+    if (st.receiversKnown > 0) item { Receiving(st) }
     breakdown("When we serve", st, Team.US)
     item { Serving(st) }
 }
@@ -198,6 +205,28 @@ private fun BarRow(label: String, n: Int, max: Int, color: Color) {
         }
         Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF2C2C2C))) {
             Box(Modifier.fillMaxWidth(n.toFloat() / max).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(color))
+        }
+    }
+}
+
+/** Sideout for each of us, from the serves where the receiver was entered. */
+@Composable
+private fun Receiving(st: Stats) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+        Section("Sideout by player")
+        st.receivers.forEachIndexed { i, r ->
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${serverName(i)}: ${pctText(r.sideoutPct)} (${r.won} of ${r.receives})",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "${r.kills} ${if (r.kills == 1) "kill" else "kills"}, ${r.aced} aced",
+                color = Palette.Dim,
+                fontSize = 12.sp,
+            )
         }
     }
 }
