@@ -12,6 +12,9 @@ data class ServerStats(
     val breakPct: Int? get() = pct(won, serves)
 }
 
+/** Who served and who won the rally. Every [How] except UNKNOWN belongs to one. */
+data class Situation(val serving: Team, val winner: Team)
+
 data class Stats(
     val rallies: Int,
     /** Rallies where they served, and how many of those we won. */
@@ -21,14 +24,22 @@ data class Stats(
     val serves: Int,
     val servesWon: Int,
     val how: Map<How, Int>,
+    /** Rallies with no reason recorded, by situation. */
+    val unknown: Map<Situation, Int>,
     val bestRunUs: Int,
     val bestRunThem: Int,
     /** Index 0 is me, 1 is my partner. */
     val servers: List<ServerStats>,
     /** Average seconds from one rally ending to the next, break included. */
     val avgCycleSec: Int?,
+    /** Seconds from the first rally of each set to its last, summed. */
+    val playedSec: Int,
 ) {
     fun count(h: How): Int = how[h] ?: 0
+
+    fun unknownFor(serving: Team, winner: Team): Int = unknown[Situation(serving, winner)] ?: 0
+
+    val unknownTotal: Int get() = count(How.UNKNOWN)
 
     /** How often we win the rally when they serve. Their serve errors count. */
     val sideoutPct: Int? get() = pct(receivesWon, receives)
@@ -36,10 +47,13 @@ data class Stats(
     /** How often we win the rally when we serve. */
     val breakPct: Int? get() = pct(servesWon, serves)
 
-    /** Sideouts on our first attack, out of their serves that were in play. */
-    val firstBallPct: Int? get() = pct(count(How.KILL), receives - count(How.THEIR_SERVE_ERROR))
+    /** Their serves that were in play. */
+    val inPlay: Int get() = receives - count(How.THEIR_SERVE_ERROR)
 
-    /** Rallies we won or lost in a way that needs the ball kept in play past the first attack. */
+    /** Sideouts on our first attack, out of their serves that were in play. */
+    val firstBallPct: Int? get() = pct(count(How.KILL), inPlay)
+
+    /** Endings that can only happen after the first attack was kept in play. */
     val longWon: Int get() = count(How.DEFENSE) + count(How.RALLY_WIN)
     val longLost: Int get() = count(How.THEIR_DEFENSE) + count(How.TRANSITION_ERROR)
 }
@@ -91,9 +105,12 @@ fun computeStats(all: List<PlayedRally>, set: Int? = null): Stats {
         serves = rs.count { it.serving == Team.US },
         servesWon = rs.count { it.serving == Team.US && it.winner == Team.US },
         how = rs.groupingBy { it.how }.eachCount(),
+        unknown = rs.filter { it.how == How.UNKNOWN }
+            .groupingBy { Situation(it.serving, it.winner) }.eachCount(),
         bestRunUs = bestUs,
         bestRunThem = bestThem,
         servers = servers,
         avgCycleSec = if (gaps == 0) null else (gapSum / gaps / 1000.0).roundToInt(),
+        playedSec = (gapSum / 1000.0).roundToInt(),
     )
 }

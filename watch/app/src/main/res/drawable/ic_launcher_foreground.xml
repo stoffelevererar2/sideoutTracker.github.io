@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A disc split into a blue and an orange half, like the tracking screen. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#1757AC"
+        android:pathData="M52.5,28 A26,26 0 0 0 52.5,80 Z" />
+    <path
+        android:fillColor="#B4480F"
+        android:pathData="M55.5,28 A26,26 0 0 1 55.5,80 Z" />
+</vector>

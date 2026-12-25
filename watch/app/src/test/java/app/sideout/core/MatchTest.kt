@@ -185,4 +185,44 @@ class MatchTest {
         assertEquals(50, set2.sideoutPct)
         assertNull(computeStats(emptyList()).sideoutPct)
     }
+
+    @Test
+    fun ralliesWithoutAReasonAreCountedPerSituation() {
+        val s = play(
+            listOf(
+                SetStart(Team.US, 0),
+                us(),            // we serve, we win, no reason
+                us(How.ACE),
+                them(),          // we serve, they win, no reason
+                them(),          // they serve, they win, no reason
+                them(How.ACED),
+                us(),            // they serve, we win, no reason
+            ),
+        )
+        val st = computeStats(s.rallies)
+        assertEquals(4, st.unknownTotal)
+        assertEquals(1, st.unknownFor(Team.US, Team.US))
+        assertEquals(1, st.unknownFor(Team.US, Team.THEM))
+        assertEquals(1, st.unknownFor(Team.THEM, Team.THEM))
+        assertEquals(1, st.unknownFor(Team.THEM, Team.US))
+    }
+
+    @Test
+    fun longRalliesAndPlayedTimeAreDerived() {
+        val s = play(
+            listOf(
+                SetStart(Team.US, 0),
+                us(How.DEFENSE, 10_000),            // we serve, long rally won
+                them(How.TRANSITION_ERROR, 40_000), // we serve, long rally lost
+                us(How.RALLY_WIN, 70_000),          // they serve, long rally won
+                us(How.ACE, 100_000),
+            ),
+        )
+        val st = computeStats(s.rallies)
+        assertEquals(2, st.longWon)
+        assertEquals(1, st.longLost)
+        assertEquals(1, st.inPlay)
+        assertEquals(90, st.playedSec)
+        assertEquals(30, st.avgCycleSec)
+    }
 }

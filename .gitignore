@@ -2,6 +2,7 @@ node_modules/
 
 # Watch app (Android / Gradle) build output and machine-specific files
 .gradle/
+.kotlin/
 build/
 local.properties
 .idea/
