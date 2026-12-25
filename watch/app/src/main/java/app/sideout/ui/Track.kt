@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -34,7 +36,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -268,52 +273,129 @@ private fun SkipButton(onSkip: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
- * Before each set: who serves first, then which of us serves first.
- * Two taps, each on half the screen.
+ * Before each set, one screen with two things to fill in: which team serves
+ * first (top row) and which of us serves first (bottom row). The round button
+ * in the middle starts the set once the serving team is chosen.
+ *
+ * The serving team is never guessed. Our first server starts as [defaultServer].
  */
 @Composable
-fun SetStartScreen(state: MatchState, onStart: (first: Team, ourServer: Int) -> Unit, onBack: () -> Unit) {
+fun SetStartScreen(
+    state: MatchState,
+    defaultServer: Int,
+    tapAllowed: () -> Boolean,
+    onStart: (first: Team, ourServer: Int) -> Unit,
+    onBack: () -> Unit,
+) {
     var first by remember(state.set) { mutableStateOf<Team?>(null) }
+    var server by remember(state.set) { mutableIntStateOf(defaultServer.coerceIn(0, 1)) }
     val picked = first
-    BackHandler { if (picked != null) first = null else onBack() }
+    BackHandler(onBack = onBack)
 
     Box(Modifier.fillMaxSize()) {
-        if (picked == null) {
-            Row(Modifier.fillMaxSize()) {
-                ChoiceHalf("We\nserve", Palette.UsFill, { first = Team.US }, Modifier.weight(1f).fillMaxHeight())
-                ChoiceHalf("They\nserve", Palette.ThemFill, { first = Team.THEM }, Modifier.weight(1f).fillMaxHeight())
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.weight(1f)) {
+                PickCell(
+                    "We\nserve", Palette.UsFill, picked == Team.US, picked == Team.THEM,
+                    BiasAlignment(0f, 0.2f), { if (tapAllowed()) first = Team.US },
+                    Modifier.weight(1f).fillMaxHeight(),
+                )
+                PickCell(
+                    "They\nserve", Palette.ThemFill, picked == Team.THEM, picked == Team.US,
+                    BiasAlignment(0f, 0.2f), { if (tapAllowed()) first = Team.THEM },
+                    Modifier.weight(1f).fillMaxHeight(),
+                )
             }
-            VerticalDivider(Modifier.align(Alignment.Center))
-            val last = state.sets.lastOrNull()
-            Label(
-                if (last == null) "Set ${state.set + 1}" else "Set ${last.number}: ${last.us}–${last.them}",
-                Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
-            )
-            Label(
-                if (last == null) "Who serves first?" else "Set ${state.set + 1}: who serves?",
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
-            )
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                ChoiceHalf("Me", Palette.UsFill, { onStart(picked, 0) }, Modifier.weight(1f).fillMaxWidth())
-                ChoiceHalf("Partner", Color(0xFF0F3F80), { onStart(picked, 1) }, Modifier.weight(1f).fillMaxWidth())
+            Row(Modifier.weight(1f)) {
+                PickCell(
+                    serverName(0), Palette.UsFill, server == 0, server != 0,
+                    BiasAlignment(0f, -0.5f), { if (tapAllowed()) server = 0 },
+                    Modifier.weight(1f).fillMaxHeight(),
+                )
+                PickCell(
+                    serverName(1), Palette.UsFill, server == 1, server != 1,
+                    BiasAlignment(0f, -0.5f), { if (tapAllowed()) server = 1 },
+                    Modifier.weight(1f).fillMaxHeight(),
+                )
             }
-            HorizontalDivider(Modifier.align(Alignment.Center))
-            Label("Our first server?", Modifier.align(Alignment.Center))
+        }
+        HorizontalDivider(Modifier.align(Alignment.Center))
+        VerticalDivider(Modifier.align(Alignment.Center))
+        Label(
+            if (picked == null) "Who serves?" else "Set ${state.set + 1}",
+            Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
+        )
+        Label("Our first server", Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+        StartButton(
+            enabled = picked != null,
+            onClick = { if (picked != null) onStart(picked, server) },
+            modifier = Modifier.align(Alignment.Center),
+        )
+    }
+}
+
+/**
+ * One of two options in a row. The chosen one gets a tick, and the other one
+ * goes dark. Before anything is chosen both are shown at full strength.
+ */
+@Composable
+private fun PickCell(
+    label: String,
+    color: Color,
+    selected: Boolean,
+    dimmed: Boolean,
+    labelAt: Alignment,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    Box(
+        modifier
+            .background(if (dimmed) lerp(color, Color.Black, 0.62f) else color)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+        contentAlignment = labelAt,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // The tick keeps its place when it is not shown, so the label does not move.
+            Box(
+                Modifier.size(14.dp).drawBehind {
+                    if (selected) {
+                        val w = 2.5.dp.toPx()
+                        val knee = Offset(size.width * 0.4f, size.height * 0.82f)
+                        drawLine(Color.White, Offset(size.width * 0.1f, size.height * 0.52f), knee, w, StrokeCap.Round)
+                        drawLine(Color.White, knee, Offset(size.width * 0.92f, size.height * 0.2f), w, StrokeCap.Round)
+                    }
+                },
+            )
+            Text(
+                label,
+                color = if (dimmed) Color.White.copy(alpha = 0.6f) else Color.White,
+                fontSize = 15.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
 
 @Composable
-private fun ChoiceHalf(label: String, color: Color, onClick: () -> Unit, modifier: Modifier) {
-    Box(modifier.background(color).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+private fun StartButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(60.dp)
+            .clip(CircleShape)
+            .background(Color.Black)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(2.dp)
+            .clip(CircleShape)
+            .background(if (enabled) Color.White else Color(0xFF2A2A2A)),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
-            label,
-            color = Color.White,
-            fontSize = 20.sp,
-            lineHeight = 23.sp,
+            "Start",
+            color = if (enabled) Color.Black else Color(0xFF8A8A8A),
+            fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
         )
     }
 }

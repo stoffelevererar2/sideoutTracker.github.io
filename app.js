@@ -12,6 +12,7 @@ let view = { name: 'home' };
 let pending = null; // { winner, at }: first tap done, reason not chosen yet
 let sheet = false; // menu open on the tracking screen
 let confirming = null; // destructive action waiting for its second tap
+let startPick = null; // what is filled in on the set-start screen: { key, first, server }
 let skipTimer = 0;
 let guardUntil = 0;
 let wakeLock = null;
@@ -227,17 +228,44 @@ function howView(s) {
     <button class="skip" data-act="how" data-h="UNKNOWN">Skip<i class="skipbar"></i></button></div>`;
 }
 
+// What is filled in on the set-start screen. It belongs to one set of one
+// match, so the next set starts with a fresh one. The serving team is never
+// guessed. Our first server starts as the one chosen last time.
+function pickFor(m, s) {
+  const key = `${m.id}:${s.set + 1}`;
+  if (!startPick || startPick.key !== key) {
+    startPick = { key, first: null, server: data.settings.firstServer === 1 ? 1 : 0 };
+  }
+  return startPick;
+}
+
+// Before each set: two things to fill in, then Start.
 function setStartView(m, s) {
   const last = s.sets[s.sets.length - 1];
-  const big = (first, server, hint) => `<button class="big ${first === US ? 'us-bg' : 'them-bg'}" data-act="setstart" data-first="${first}" data-server="${server}">
-    <span class="opt-h">${hint}</span><span class="opt-l">${nameOf(m, server)}</span></button>`;
-  return `<div class="track">${topBar(m.events.length ? undoBtn : '<button class="ghost" data-act="home">‹ Back</button>', `Set ${s.set + 1}`)}
+  const p = pickFor(m, s);
+  const n = s.set + 1;
+  const ready = p.first !== null;
+  // An option is dimmed once the other one in its pair has been chosen.
+  const pick = (act, v, on, dim, bg, label) =>
+    `<button class="pick ${bg}${dim ? ' dim' : ''}" data-act="${act}" data-v="${v}" aria-pressed="${on}">
+      <span class="tick" aria-hidden="true">${on ? '✓' : ''}</span><span class="opt-l">${label}</span></button>`;
+  return `<div class="track">${topBar(m.events.length ? undoBtn : '<button class="ghost" data-act="home">‹ Back</button>', `Set ${n}`)}
     ${last ? `<p class="lastset">Set ${last.number} finished ${last.us}–${last.them}</p>` : ''}
-    <p class="q">Who serves first?</p>
-    <div class="grid2">
-      ${big(US, 0, 'We serve first')}${big(US, 1, 'We serve first')}
-      ${big(THEM, 0, 'They serve first, then')}${big(THEM, 1, 'They serve first, then')}
-    </div>${menuSheet(s)}</div>`;
+    <div class="startform">
+      <p class="q" id="q-first">Who serves first?</p>
+      <div class="pick2" role="group" aria-labelledby="q-first">
+        ${pick('pickfirst', US, p.first === US, p.first === THEM, 'us-bg', 'We')}
+        ${pick('pickfirst', THEM, p.first === THEM, p.first === US, 'them-bg', 'They')}
+      </div>
+      <p class="q" id="q-server">Our first server</p>
+      <div class="pick2" role="group" aria-labelledby="q-server">
+        ${pick('pickserver', 0, p.server === 0, p.server !== 0, 'us-bg', nameOf(m, 0))}
+        ${pick('pickserver', 1, p.server === 1, p.server !== 1, 'us-bg', nameOf(m, 1))}
+      </div>
+    </div>
+    <div class="actions"><button class="primary" data-act="setstart"${ready ? '' : ' disabled'}>${
+      ready ? (m.rules.bestOf > 1 ? `Start set ${n}` : 'Start') : 'Choose who serves first'
+    }</button></div>${menuSheet(s)}</div>`;
 }
 
 function matchOverView(m, s) {
@@ -537,6 +565,14 @@ function render() {
   }
 }
 
+// Draws the same screen again after something on it was filled in. The tap
+// guard is for screen changes, so it is left as it was.
+function redraw() {
+  const guard = guardUntil;
+  render();
+  guardUntil = guard;
+}
+
 function go(name, extra = {}) {
   view = { name, ...extra };
   sheet = false;
@@ -583,9 +619,28 @@ const actions = {
     save();
     go('track');
   },
-  setstart(el) {
-    if (tooSoon()) return;
-    pushEvent({ t: 'set', first: el.dataset.first === THEM ? THEM : US, server: el.dataset.server === '1' ? 1 : 0 });
+  pickfirst(el) {
+    const m = data.current;
+    if (!m || tooSoon()) return;
+    pickFor(m, stateOf(m)).first = el.dataset.v === THEM ? THEM : US;
+    redraw();
+  },
+  pickserver(el) {
+    const m = data.current;
+    if (!m || tooSoon()) return;
+    pickFor(m, stateOf(m)).server = el.dataset.v === '1' ? 1 : 0;
+    redraw();
+  },
+  setstart() {
+    const m = data.current;
+    if (!m || tooSoon()) return;
+    const s = stateOf(m);
+    if (s.phase !== PHASE.BETWEEN_SETS) return;
+    const p = pickFor(m, s);
+    if (p.first === null) return;
+    data.settings.firstServer = p.server;
+    startPick = null;
+    pushEvent({ t: 'set', first: p.first, server: p.server });
     render();
   },
   won(el) {
@@ -602,6 +657,7 @@ const actions = {
     render();
   },
   undo() {
+    startPick = null;
     if (pending) pending = null;
     else if (data.current && data.current.events.length) {
       data.current.events.pop();

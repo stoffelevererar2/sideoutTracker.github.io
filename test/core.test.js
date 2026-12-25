@@ -205,3 +205,33 @@ test('insights compare the two sideout rates and name the main causes', () => {
   assert.ok(lines.some((l) => l === 'Most of your points on serve came from aces (2 of 2).') === false);
   assert.ok(lines.some((l) => l.startsWith('First-ball sideout was 50%')));
 });
+
+test('every set-start choice gives the right serving team and service order', () => {
+  for (const first of [US, THEM]) {
+    for (const server of [0, 1]) {
+      const other = 1 - server;
+      const begun = replay([start(first, server)]);
+      assert.equal(begun.phase, PHASE.PLAYING);
+      assert.equal(begun.serving, first);
+      assert.equal(begun.ourServer, server);
+
+      // The first time the serve is ours, the chosen player serves.
+      const ours = first === US ? [start(first, server)] : [start(first, server), us()];
+      assert.equal(replay(ours).serving, US);
+      assert.equal(replay(ours).ourServer, server);
+      // After that we take turns each time we win the serve back.
+      assert.equal(replay([...ours, them(), us()]).ourServer, other);
+      assert.equal(replay([...ours, them(), us(), them(), us()]).ourServer, server);
+    }
+  }
+});
+
+test('each set starts with its own choices', () => {
+  const s = replay([start(US, 0), ...points(US, 21), start(THEM, 1), them(), us(), us()]);
+  assert.equal(s.set, 2);
+  assert.equal(s.serving, US);
+  assert.equal(s.ourServer, 1);
+  const set2 = s.rallies.filter((r) => r.set === 2);
+  assert.deepEqual(set2.map((r) => r.serving), [THEM, THEM, US]);
+  assert.deepEqual(set2.map((r) => r.server), [null, null, 1]);
+});

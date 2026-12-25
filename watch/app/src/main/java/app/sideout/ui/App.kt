@@ -34,6 +34,9 @@ private const val GUARD_MS = 300L
 
 private const val PREF_FORMAT = "format"
 
+/** Which of us was chosen as first server last time: 0 is me, 1 is my partner. */
+private const val PREF_FIRST_SERVER = "first_server"
+
 @Composable
 fun SideoutApp(store: MatchStore, buzzer: Buzzer, prefs: SharedPreferences) {
     MaterialTheme {
@@ -47,7 +50,7 @@ fun SideoutApp(store: MatchStore, buzzer: Buzzer, prefs: SharedPreferences) {
             val match = store.current
 
             when {
-                match != null -> TrackFlow(store, match, buzzer, onSaved = { openId = it?.id })
+                match != null -> TrackFlow(store, match, buzzer, prefs, onSaved = { openId = it?.id })
                 open != null -> FinishedScreen(
                     match = open,
                     onClose = { openId = null },
@@ -78,7 +81,13 @@ private enum class Panel { NONE, MORE, STATS, UNDO }
 
 /** Everything between "Start match" and "Save match". */
 @Composable
-private fun TrackFlow(store: MatchStore, match: MatchRecord, buzzer: Buzzer, onSaved: (MatchRecord?) -> Unit) {
+private fun TrackFlow(
+    store: MatchStore,
+    match: MatchRecord,
+    buzzer: Buzzer,
+    prefs: SharedPreferences,
+    onSaved: (MatchRecord?) -> Unit,
+) {
     val state = remember(match) { match.state() }
     // The winner that was tapped, while the reason is still being asked for.
     var pending by remember { mutableStateOf<Team?>(null) }
@@ -144,8 +153,11 @@ private fun TrackFlow(store: MatchStore, match: MatchRecord, buzzer: Buzzer, onS
 
         state.phase == Phase.BETWEEN_SETS -> SetStartScreen(
             state = state,
+            defaultServer = prefs.getInt(PREF_FIRST_SERVER, 0),
+            tapAllowed = { !guarded() },
             onStart = { first, ourServer ->
                 if (!guarded()) {
+                    prefs.edit().putInt(PREF_FIRST_SERVER, ourServer).apply()
                     store.add(SetStart(first, ourServer))
                     guard()
                     buzzer.tick()

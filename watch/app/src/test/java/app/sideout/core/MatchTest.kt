@@ -225,4 +225,39 @@ class MatchTest {
         assertEquals(90, st.playedSec)
         assertEquals(30, st.avgCycleSec)
     }
+
+    @Test
+    fun everySetStartChoiceGivesTheRightServingTeamAndServiceOrder() {
+        for (first in listOf(Team.US, Team.THEM)) {
+            for (server in 0..1) {
+                val other = 1 - server
+                val begun = play(listOf(SetStart(first, server)))
+                assertEquals(Phase.PLAYING, begun.phase)
+                assertEquals(first, begun.serving)
+                assertEquals(server, begun.ourServer)
+
+                // The first time the serve is ours, the chosen player serves.
+                val ours: List<Event> =
+                    if (first == Team.US) listOf(SetStart(first, server)) else listOf(SetStart(first, server), us())
+                assertEquals(Team.US, play(ours).serving)
+                assertEquals(server, play(ours).ourServer)
+                // After that we take turns each time we win the serve back.
+                assertEquals(other, play(ours + them() + us()).ourServer)
+                assertEquals(server, play(ours + them() + us() + them() + us()).ourServer)
+            }
+        }
+    }
+
+    @Test
+    fun eachSetStartsWithItsOwnChoices() {
+        val s = play(
+            listOf(SetStart(Team.US, 0)) + points(Team.US, 21) + SetStart(Team.THEM, 1) + them() + us() + us(),
+        )
+        assertEquals(2, s.set)
+        assertEquals(Team.US, s.serving)
+        assertEquals(1, s.ourServer)
+        val set2 = s.rallies.filter { it.set == 2 }
+        assertEquals(listOf(Team.THEM, Team.THEM, Team.US), set2.map { it.serving })
+        assertEquals(listOf(null, null, 1), set2.map { it.server })
+    }
 }
