@@ -1,0 +1,5 @@
+jsQR 1.4.0, a QR code reader in plain JavaScript.
+Source: https://github.com/cozmo/jsQR (npm package jsqr, version 1.4.0).
+jsQR.js is the file dist/jsQR.js from that package, unchanged.
+Licence: Apache License 2.0, see jsQR-LICENSE.txt.
+Used by the "Scan watch" screen to read the codes the watch shows.

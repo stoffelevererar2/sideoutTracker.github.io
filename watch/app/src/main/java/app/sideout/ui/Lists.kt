@@ -141,9 +141,9 @@ fun MatchOverScreen(state: MatchState, onSave: () -> Unit, onUndo: () -> Unit) {
     }
 }
 
-/** A saved match: result, every number, and the way to delete it. */
+/** A saved match: result, the way to the phone, every number, and the way to delete it. */
 @Composable
-fun FinishedScreen(match: MatchRecord, onClose: () -> Unit, onDelete: () -> Unit) {
+fun FinishedScreen(match: MatchRecord, onClose: () -> Unit, onSend: () -> Unit, onDelete: () -> Unit) {
     BackHandler(onBack = onClose)
     val state = remember(match) { match.state() }
     val st = remember(match) { computeStats(state.rallies) }
@@ -151,6 +151,7 @@ fun FinishedScreen(match: MatchRecord, onClose: () -> Unit, onDelete: () -> Unit
         item { Note(dayText(match.startedAt)) }
         item { ResultLine(state) }
         item { SetScores(state) }
+        item { PillButton("Send to phone", onSend, color = Palette.UsFill, sub = "Shows a code to scan") }
         statsItems(st)
         item { PillButton("Back", onClose) }
         item { ConfirmButton("Delete match", onDelete) }

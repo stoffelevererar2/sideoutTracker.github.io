@@ -22,18 +22,23 @@ runs offline after the first visit and keeps every match on the phone.
 |---|---|
 | `index.html`, `app.js`, `app.css` | The screens: start page, tracking, stats |
 | `core.js` | The rules and the stats, with no screen code in it |
+| `transfer.js` | The compact form of a match that travels from the watch as QR codes |
+| `scan.js`, `vendor/jsQR.js` | The camera screen that reads those codes; jsQR is the QR reader (Apache 2.0) |
 | `sw.js`, `manifest.webmanifest`, `icon-*.png` | Offline start and the home-screen icon |
-| `test/` | Tests for `core.js` |
+| `test/` | Tests for `core.js` and `transfer.js` |
 | `watch/` | The Wear OS watch app (Kotlin), with its own copy of the rules |
 | `tools/make_icons.py` | Redraws the icons: `python tools/make_icons.py .` |
 | `dev-server.mjs` | Serves the app on this computer for trying it out |
 
 The rules exist twice, in `core.js` and in `watch/app/src/main/java/app/sideout/core`.
-A change to one has to be made in the other.
+A change to one has to be made in the other. The same goes for the transfer
+format: `transfer.js` here and `Transfer.kt` there. Both test suites check the
+same sample match against the same expected texts.
 
 ## Working on it
 
-Needs Node 22 or later. Nothing to install.
+Needs Node 22 or later. Nothing to install: the one outside library, jsQR, is
+a single file kept in `vendor/`.
 
 ```
 npm test             # run the tests
@@ -49,9 +54,9 @@ format the phone app uses.
 
 | Path under `watch/app/src/main/java/app/sideout/` | What it is |
 |---|---|
-| `core/` | The rules, the stats and the storage format, with no screen code |
+| `core/` | The rules, the stats, the storage format, the transfer format and the QR code maker, with no screen code |
 | `data/MatchStore.kt` | The match in progress and the saved matches, as files on the watch |
-| `ui/` | The screens: start page, tracking, menu, stats |
+| `ui/` | The screens: start page, tracking, menu, stats, and the codes for the phone |
 | `Buzzer.kt` | The vibration patterns |
 
 Needs JDK 17 or later and the Android SDK (platform 37.2 and build tools 36),
@@ -71,8 +76,32 @@ adb connect <address the watch shows>
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Not there yet: moving matches from the watch to the phone, heart rate, and
-timing how long each rally lasted.
+Not there yet: heart rate, and timing how long each rally lasted.
+
+## From the watch to the phone
+
+The watch has no connection to an iPhone, so a match travels as a picture.
+
+1. On the watch, open a saved match and tap **Send to phone**. The watch shows
+   the match as a QR code. A long match is two or more codes shown in turn,
+   one second each.
+2. On the phone, open Sideout and tap **Scan watch**. Hold the watch a hand's
+   width from the camera until every code has been read. The match is saved
+   with the phone's other matches and opens on its stats page.
+
+If the phone does not read the code, tap the code on the watch: the match is
+cut into more codes with bigger squares. Scanning the same match again
+replaces it, it is never saved twice.
+
+Nothing leaves the two devices. The layout of the bytes is written out at the
+top of `transfer.js`: about two bytes a rally, cut into parts of at most 96
+bytes, each sent as `SO1:` followed by Base45 text. The watch draws the codes
+with its own small QR maker (`core/Qr.kt`), so the watch app has no outside
+library.
+
+Use Sideout from the home screen on the iPhone, not from a Safari tab: the two
+keep separate copies of the saved matches, and Safari can clear a tab's copy
+after a week without a visit.
 
 ## Publishing
 

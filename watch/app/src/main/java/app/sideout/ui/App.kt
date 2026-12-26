@@ -51,6 +51,8 @@ fun SideoutApp(store: MatchStore, buzzer: Buzzer, prefs: SharedPreferences) {
             // The id of a finished match that is open, if any.
             var openId by remember { mutableStateOf<String?>(null) }
             val open = store.history.firstOrNull { it.id == openId }
+            // Whether the open match is being shown as codes for the phone.
+            var sending by remember(openId) { mutableStateOf(false) }
             val match = store.current
 
             when {
@@ -60,9 +62,11 @@ fun SideoutApp(store: MatchStore, buzzer: Buzzer, prefs: SharedPreferences) {
                     onAskReceiver = { askReceiver = it },
                     onSaved = { openId = it?.id },
                 )
+                open != null && sending -> SendScreen(open, onClose = { sending = false })
                 open != null -> FinishedScreen(
                     match = open,
                     onClose = { openId = null },
+                    onSend = { sending = true },
                     onDelete = {
                         store.delete(open.id)
                         openId = null

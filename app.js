@@ -1,4 +1,6 @@
 import { US, THEM, HOW, PHASE, replay, optionsFor, computeStats, insights, pct } from './core.js';
+import { PartCollector, unpackMatch } from './transfer.js';
+import { startScanner } from './scan.js';
 
 const KEY = 'sideout.v1';
 const SKIP_MS = 12000; // keep in step with .skipbar in app.css
@@ -18,6 +20,8 @@ let guardUntil = 0;
 let wakeLock = null;
 let flowPts = [];
 let lastView = '';
+let scanner = null; // the running camera on the "From the watch" screen
+let scanRun = 0; // goes up each time that screen is opened or left
 
 // ---------- storage ----------
 
@@ -152,6 +156,7 @@ function home() {
   const rows = [...data.matches].sort((a, b) => b.startedAt - a.startedAt).map(matchRow).join('');
   return `<div class="page"><h1>Sideout</h1>${resume}
     ${cur ? '' : '<button class="primary" data-act="setup">New match</button>'}
+    <button class="secondary" data-act="scan">Scan watch</button>
     <h2>Matches</h2>
     ${rows || '<p class="empty">No matches yet. Finished matches show up here.</p>'}
     <div class="foot"><button data-act="export">Export backup</button>
@@ -584,16 +589,93 @@ async function importFile(file) {
   }
 }
 
+// ---------- from the watch ----------
+
+// The watch shows a saved match as one or more QR codes ("Send to phone").
+// This screen reads them with the camera and saves the match here.
+function scan() {
+  return `<div class="page">
+    <header class="top"><button class="back" data-act="home">‹ Back</button><h1>From the watch</h1></header>
+    <div class="scan-frame"><video id="cam" playsinline muted autoplay></video><div class="scan-box"></div></div>
+    <p class="scan-msg" id="scan-msg" role="status">Starting the camera…</p>
+    <button class="secondary" id="scan-retry" data-act="scan" hidden>Try again</button>
+    <p class="hint">On the watch, open the saved match and tap Send to phone. Hold the watch a hand’s width from the phone with the code inside the square, and move slowly closer or away until it is read. A long match is several codes shown in turn: keep holding until all are read.</p>
+    <p class="hint">Nothing happens? Tap the code on the watch. That makes the squares bigger.</p>
+  </div>`;
+}
+
+function scanMsg(text, failed = false) {
+  const el = document.getElementById('scan-msg');
+  if (el) el.textContent = text;
+  const retry = document.getElementById('scan-retry');
+  if (retry) retry.hidden = !failed;
+}
+
+function cameraProblem(err) {
+  const name = err && err.name;
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'The camera was not allowed. Tap Try again and choose Allow. If no question comes up, allow the camera for this page in the phone’s settings.';
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No camera was found on this device.';
+  if (name === 'NotSupportedError') return 'This browser cannot use the camera on this page.';
+  if (name === 'ReaderError') return 'The code reader could not be loaded. Open the app once with a connection, then try again.';
+  return 'The camera could not be started.';
+}
+
+async function beginScan() {
+  const run = ++scanRun;
+  const parts = new PartCollector();
+  try {
+    const started = await startScanner(document.getElementById('cam'), (text) => {
+      if (run !== scanRun) return;
+      const r = parts.add(text);
+      if (!r.ok) return;
+      if (r.bytes) receiveMatch(r.bytes, parts);
+      else if (r.fresh) scanMsg(`Read ${r.have} of ${r.count} codes. Keep holding.`);
+    });
+    // The screen was left while the camera was starting.
+    if (run !== scanRun) return started.stop();
+    scanner = started;
+    scanMsg('Point the camera at the code on the watch.');
+  } catch (err) {
+    if (run === scanRun) scanMsg(cameraProblem(err), true);
+  }
+}
+
+function endScan() {
+  scanRun++;
+  if (scanner) scanner.stop();
+  scanner = null;
+}
+
+function receiveMatch(bytes, parts) {
+  const raw = unpackMatch(bytes);
+  const m = raw && cleanMatch({ ...raw, names: { me: data.settings.me, partner: data.settings.partner } });
+  if (!m || !stateOf(m).rallies.length) {
+    parts.reset();
+    return scanMsg('That code is not a match this version can read. Update the app on the watch or reload this page.');
+  }
+  const at = data.matches.findIndex((x) => x.id === m.id);
+  if (at >= 0) {
+    // Scanned before: keep the names it was given here.
+    m.names = data.matches[at].names;
+    data.matches[at] = m;
+  } else data.matches.push(m);
+  save();
+  go('stats', { id: m.id });
+  toast(at >= 0 ? 'Already here: updated from the watch' : 'Match saved from the watch');
+}
+
 // ---------- wiring ----------
 
-const views = { home, setup, track, stats };
+const views = { home, setup, track, stats, scan };
 
 function render() {
   clearTimeout(skipTimer);
   app.innerHTML = views[view.name]();
   guardUntil = performance.now() + GUARD_MS;
   const tracking = view.name === 'track';
-  keepAwake(tracking);
+  keepAwake(tracking || view.name === 'scan');
   if (tracking && pending) skipTimer = setTimeout(() => commit('UNKNOWN'), SKIP_MS);
   if (view.name === 'stats') bindChart();
   if (view.name !== lastView) {
@@ -611,6 +693,7 @@ function redraw() {
 }
 
 function go(name, extra = {}) {
+  if (view.name === 'scan') endScan();
   view = { name, ...extra };
   sheet = false;
   confirming = null;
@@ -620,6 +703,10 @@ function go(name, extra = {}) {
 const actions = {
   home: () => go('home'),
   setup: () => go('setup'),
+  scan() {
+    go('scan');
+    beginScan();
+  },
   resume: () => go('track'),
   fmt(el) {
     readNames();
@@ -790,6 +877,11 @@ app.addEventListener('change', (ev) => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && view.name === 'track') keepAwake(true);
+  // The phone stops the camera when the app is put away; start it again on return.
+  if (view.name === 'scan') {
+    if (document.visibilityState === 'visible') actions.scan();
+    else endScan();
+  }
 });
 // Safari ignores user-scalable=no; this stops pinch zoom on the tracking screen.
 document.addEventListener('gesturestart', (ev) => {

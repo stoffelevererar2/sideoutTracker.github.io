@@ -19,6 +19,8 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* Without this a class that sets display would show an element marked hidden. */
+[hidden] { display: none !important; }
 html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 html, body {
   margin: 0;
@@ -235,6 +237,13 @@ p { margin: 0; }
 .sc-n { font-size: 56px; font-weight: 800; line-height: 1; }
 .sc-l { font-size: 15px; font-weight: 600; color: var(--ink-2); }
 .q.ask { font-size: 17px; margin: 0 0 8px; }
+
+/* From the watch: the middle of the camera picture, enlarged, with a square
+   to aim with. Keep the enlargement in step with ZOOM in scan.js. */
+.scan-frame { position: relative; width: min(100%, 56dvh); aspect-ratio: 1; margin: 4px auto 0; border-radius: 18px; overflow: hidden; background: #000; }
+.scan-frame video { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(2); }
+.scan-box { position: absolute; inset: 15%; border: 3px solid #fff; border-radius: 14px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.4); pointer-events: none; }
+.scan-msg { text-align: center; font-size: 18px; font-weight: 600; margin-top: 16px; min-height: 2.8em; }
 
 /* Set start: two things to fill in, then Start. */
 .startform { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0 10px 4px; }

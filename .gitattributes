@@ -2,3 +2,5 @@
 *.png binary
 *.jar binary
 *.bat text eol=crlf
+# Outside code is kept byte for byte as it was published.
+vendor/** -text

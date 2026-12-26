@@ -1,13 +1,16 @@
 // Makes the app start with no connection. Files are served from the cache at once
 // and refreshed in the background, so an update shows up on the launch after next.
 // Bump CACHE when a file is added to or removed from SHELL.
-const CACHE = 'sideout-v3';
+const CACHE = 'sideout-v4';
 const SHELL = [
   './',
   'index.html',
   'app.css',
   'app.js',
   'core.js',
+  'transfer.js',
+  'scan.js',
+  'vendor/jsQR.js',
   'manifest.webmanifest',
   'icon-180.png',
   'icon-192.png',
